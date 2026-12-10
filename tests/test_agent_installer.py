@@ -42,6 +42,15 @@ def fixture_file(path, content=b"{}", mode=0o600):
     return path
 
 
+def system_tool(name):
+    """Locate a POSIX tool without assuming where the system keeps it."""
+    for directory in ("/usr/bin", "/bin", "/usr/local/bin"):
+        candidate = Path(directory) / name
+        if candidate.exists():
+            return candidate
+    pytest.skip(f"{name} is unavailable on this platform")
+
+
 def scan(layout, platform="linux"):
     home, system = layout
     return {agent.client.id: agent for agent in discover(home=home, platform=platform, system=system)}
@@ -257,7 +266,7 @@ def test_posix_pipe_forwards_flags_and_previews_without_tty(layout, tmp_path):
     staging = tmp_path / "staging"
     staging.mkdir()
     for tool in ("uname", "mktemp", "rm"):
-        (home / "bin" / tool).symlink_to(Path("/usr/bin") / tool)
+        (home / "bin" / tool).symlink_to(system_tool(tool))
     env = dict(os.environ, TMPDIR=str(staging), FIXTURE_ARCHIVE=str(bundled),
                FIXTURE_SHA=hashlib.sha256(bundled.read_bytes()).hexdigest(),
                PATH=str(home / "bin") + ":/usr/bin:/bin")

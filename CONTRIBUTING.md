@@ -49,6 +49,13 @@ python3 -m proofmesh.cli smoke-test --backend mock
 - 清理目录时显式处理 `.git` 对象等只读文件，避免用 `ignore_errors=True` 掩盖失败。
 - 写出 JSON 配置统一使用无 BOM 的 UTF-8。
 
+## macOS 兼容性
+
+- 进程组清理要同时容忍 `ProcessLookupError`（Linux ESRCH）与 `PermissionError`（macOS EPERM）：
+  两者都表示进程组里已没有可回收的成员。
+- 测试夹具不要硬编码 `/usr/bin`：系统工具可能位于 `/bin`，按实际路径查找。
+- 平台相关分支用模拟平台参数覆盖，使每个 CI 主机都能验证 macOS/Windows 行为。
+
 ## 工单与验证材料
 
 工单、截图、日志和测试夹具只使用公开玩具题。

@@ -264,21 +264,30 @@ def test_rotation_recovers_from_local_write_and_activation_response_failure(tmp_
         assert request(host, "/api/health", token=old)[0] == 401
 
 
-@pytest.mark.parametrize("windows_shim", [False, True], ids=["native-cli", "windows-shim"])
-def test_wizard_multi_role_enrolls_once(tmp_path, github, monkeypatch, windows_shim):
+# The installer's platform branches: Linux and Windows run the background
+# Prover when a native CLI is available, macOS registers the interactive MCP
+# roles only, and a Windows .cmd wrapper has no native provider either.
+WIZARD_PLATFORMS = {
+    "posix-linux": ("posix", "linux", "/usr/bin/codex", True),
+    "windows-exe": ("nt", "win32", r"C:\Users\worker\bin\codex.exe", True),
+    "windows-cmd": ("nt", "win32", r"C:\Users\worker\bin\codex.cmd", False),
+    "macos": ("posix", "darwin", "/usr/bin/codex", False),
+}
+
+
+@pytest.mark.parametrize("platform", WIZARD_PLATFORMS, ids=list(WIZARD_PLATFORMS))
+def test_wizard_multi_role_enrolls_once(tmp_path, github, monkeypatch, platform):
     from proofmesh.agent_discovery import Agent
     from proofmesh.clients import find
     from proofmesh.provider import Connection
 
-    if windows_shim and os.name != "nt":
-        # Simulate the installer's platform checks without changing pathlib or the server.
-        monkeypatch.setattr(client_setup, "os", SimpleNamespace(**(vars(os) | {"name": "nt"})))
-        monkeypatch.setattr(client_setup, "sys", SimpleNamespace(**(vars(sys) | {"platform": "win32"})))
-        monkeypatch.setattr(client_setup, "installation_lock", lambda directory: nullcontext())
-    if client_setup.os.name == "nt":
-        exe = r"C:\Users\worker\bin\codex.cmd" if windows_shim else r"C:\Users\worker\bin\codex.exe"
-    else:
-        exe = "/usr/bin/codex"
+    system_name, system_platform, exe, background_prover = WIZARD_PLATFORMS[platform]
+    # Simulate each installer's platform checks without changing pathlib or the
+    # server, so every branch runs on every CI host.
+    monkeypatch.setattr(client_setup, "os", SimpleNamespace(**(vars(os) | {"name": system_name})))
+    monkeypatch.setattr(client_setup, "sys", SimpleNamespace(**(vars(sys) | {"platform": system_platform})))
+    # The simulated platform decides which locking primitive the installer uses.
+    monkeypatch.setattr(client_setup, "installation_lock", lambda directory: nullcontext())
 
     with mock_service(tmp_path/"db") as svc, team_server(svc) as host:
         setup = Connection(host, Connection(host, None).request(
@@ -305,19 +314,19 @@ def test_wizard_multi_role_enrolls_once(tmp_path, github, monkeypatch, windows_s
         registered = []
         monkeypatch.setattr(client_setup, "register", lambda directory, config: registered.append(config["role"]))
         answers = ["9", "1,3", "1，2 1", ""]
-        if not windows_shim:
+        if background_prover:
             answers.extend(["", "fixture-model", ""])
         answers = iter([*answers, "y"])
         monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
         client_setup.install(host)
 
         planner_agents = [codex, gemini]
-        if windows_shim:
-            assert prepared == {"planner": planner_agents, "interactive_prover": planner_agents}
-            assert registered == ["planner", "prover"]
-        else:
+        if background_prover:
             assert prepared == {"prover": None, "planner": planner_agents}
             assert registered == ["prover", "planner"]
+        else:
+            assert prepared == {"planner": planner_agents, "interactive_prover": planner_agents}
+            assert registered == ["planner", "prover"]
         for selected_role, service_role in zip(prepared, registered, strict=True):
             profile = json.loads((tmp_path / selected_role / "profile.json").read_text(encoding="utf-8"))
             assert profile["role"] == service_role

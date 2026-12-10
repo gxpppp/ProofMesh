@@ -275,7 +275,8 @@ def test_doctor_refuses_to_save_missing_toolkit_from_env(layout, tmp_path, monke
     assert not path.exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="invite Worker command runs in a Linux shell")
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason="invite Worker command runs a Linux shell (macOS mktemp -d ignores TMPDIR)")
 @pytest.mark.parametrize("legacy_key", ["token", "token_env"])
 @pytest.mark.parametrize("source", ["invite", "static"])
 def test_worker_setup_isolates_team_credentials(legacy_key, source, service, layout, tmp_path, monkeypatch):

@@ -744,7 +744,11 @@ def _terminate_compiler_tree(process, job):
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
+            # The group holds no signalable member left. Linux reports ESRCH
+            # and macOS reports EPERM for that same empty group, so both mean
+            # "nothing left to kill". We created the group ourselves
+            # (start_new_session), so a refusal cannot mean "not ours".
             pass
 
 
